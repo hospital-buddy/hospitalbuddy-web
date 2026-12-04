@@ -11,7 +11,7 @@ const inter = Inter({
 
 const title = "HospitalBuddy — Know the price before you go";
 const description =
-  "Compare what Atlanta hospitals charge for the same procedure: cash prices, insurer rates and list prices, from the hospitals' own published price files.";
+  "Compare what hospitals charge for the same procedure: cash prices, insurer rates and list prices, from the hospitals' own published price files.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://hospitalbuddy.org"),

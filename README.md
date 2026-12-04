@@ -1,6 +1,6 @@
 # hospitalbuddy-web
 
-The HospitalBuddy app: search a procedure, then compare what Atlanta hospitals charge for it
+The HospitalBuddy app: search a procedure, then compare what hospitals charge for it
 (cash price, insurer rates, list price). Next.js 16 (App Router, Cache Components), deployed on
 Vercel. Data comes from [hospitalbuddy-api](https://github.com/hospital-buddy/hospitalbuddy-api).
 The marketing site lives separately in `hospitalbuddy/`.

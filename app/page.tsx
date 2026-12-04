@@ -11,7 +11,7 @@ export default function Home(props: PageProps<"/">) {
           Know the price <span className="hl">before you go</span>
         </h1>
         <p className="lead">
-          Compare what Atlanta hospitals charge for the same procedure, from the price lists they are required to
+          Compare what hospitals near you charge for the same procedure, from the price lists they are required to
           publish.
         </p>
       </section>

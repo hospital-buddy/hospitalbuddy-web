@@ -11,7 +11,6 @@ export default function Nav() {
             Hospital<strong>Buddy</strong>
           </span>
         </Link>
-        <span className="nav-region">Atlanta, GA</span>
       </div>
     </header>
   );
