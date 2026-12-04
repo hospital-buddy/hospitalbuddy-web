@@ -1,11 +1,11 @@
-import Form from "next/form";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import DistanceMap, { type MapPin } from "@/components/DistanceMap";
+import DistanceSlider from "@/components/DistanceSlider";
 import LocationForm from "@/components/LocationForm";
-import PayerSelect from "@/components/PayerSelect";
+import Picker from "@/components/Picker";
 import {
   comparePrices,
   payersFor,
@@ -16,7 +16,7 @@ import {
   type PriceComparison,
 } from "@/lib/api";
 import { SETTING_LABEL, basisLabel, miles, procedureTitle, usd } from "@/lib/format";
-import { LOCATION_COOKIE, decodeOrigin, type Origin } from "@/lib/location";
+import { ANY_DISTANCE, LOCATION_COOKIE, decodeOrigin, type Origin } from "@/lib/location";
 
 type Props = PageProps<"/procedures/[codeType]/[code]">;
 
@@ -38,9 +38,31 @@ export default function ProcedurePage(props: Props) {
 const CARE: CareFilter[] = ["all", "outpatient", "inpatient"];
 const CARE_LABEL: Record<CareFilter, string> = { all: "All", outpatient: "Outpatient", inpatient: "Inpatient" };
 const BASES: Basis[] = ["cash", "negotiated", "gross", "payer"];
-const RADII = [10, 25, 50] as const;
 const ORDERS: Order[] = ["price", "distance", "value"];
 const ORDER_LABEL: Record<Order, string> = { price: "Lowest price", distance: "Nearest", value: "Best value" };
+const ORDER_HINT: Record<Order, string> = {
+  price: "Cheapest first",
+  distance: "Closest first (straight line)",
+  value: "Price counts 65%, distance 35%",
+};
+const CARE_HINT: Record<CareFilter, string> = {
+  all: "Outpatient and inpatient prices",
+  outpatient: "You go home the same day",
+  inpatient: "You're admitted to the hospital",
+};
+
+function basisHint(b: Basis, payer: string | null): string {
+  switch (b) {
+    case "payer":
+      return `What ${payer ?? "this insurer"} agreed to pay each hospital`;
+    case "cash":
+      return "The discounted price if you pay yourself";
+    case "negotiated":
+      return "Middle of insurers' agreed rates, not your out-of-pocket cost";
+    case "gross":
+      return "The full charge before any discount";
+  }
+}
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -61,7 +83,7 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
   const sort = sortRaw && BASES.includes(sortRaw) && (sortRaw !== "payer" || payer) ? sortRaw : null;
   // Distance options need a location; without one they're ignored (not an error).
   const withinRaw = Number(first(query.within));
-  const within = origin && (RADII as readonly number[]).includes(withinRaw) ? withinRaw : null;
+  const within = origin && Number.isInteger(withinRaw) && withinRaw >= 1 && withinRaw < ANY_DISTANCE ? withinRaw : null;
   const orderRaw = first(query.order) as Order | undefined;
   const order: Order = origin && orderRaw && ORDERS.includes(orderRaw) ? orderRaw : "price";
   const view: View = { payer, care, sort, within, order };
@@ -111,48 +133,66 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
       </header>
 
       <section className="controls card" aria-label="Comparison options">
-        <Form action={path} className="control">
-          <label>Your insurance</label>
-          <div className="row">
-            <PayerSelect payers={payers} value={payer ?? ""} />
-            {care !== "all" && <input type="hidden" name="care" value={care} />}
-            {within && <input type="hidden" name="within" value={within} />}
-            {order !== "price" && <input type="hidden" name="order" value={order} />}
-            <noscript>
-              <button type="submit" className="btn btn-sm btn-ghost">
-                Show
-              </button>
-            </noscript>
-          </div>
-        </Form>
-        <div className="control">
-          <label>Care setting</label>
-          <Seg label="Care setting" options={CARE} active={care} text={(c) => CARE_LABEL[c]} href={(c) => href({ care: c })} />
+        <div className="control control-wide">
+          <span className="control-label">Your insurance</span>
+          <Picker
+            label="Your insurance"
+            current={payer ?? "No insurance / paying cash"}
+            activeKey={payer ?? ""}
+            search="Search insurers"
+            options={[
+              { key: "", text: "No insurance / paying cash", href: href({ payer: null, sort: null }) },
+              ...payers.map((p) => ({
+                key: p.payer,
+                text: p.payer,
+                side: `${p.n_hospitals} ${p.n_hospitals === 1 ? "hospital" : "hospitals"}`,
+                href: href({ payer: p.payer, sort: null }),
+              })),
+            ]}
+          />
         </div>
         <div className="control">
-          <label>Price to compare</label>
-          <Seg label="Price to compare" options={bases} active={data.basis} text={(b) => basisLabel(b, payer)} href={(b) => href({ sort: b })} />
+          <span className="control-label">Price to compare</span>
+          <Picker
+            label="Price to compare"
+            current={basisLabel(data.basis, payer)}
+            activeKey={data.basis}
+            options={bases.map((b) => ({ key: b, text: basisLabel(b, payer), hint: basisHint(b, payer), href: href({ sort: b }) }))}
+          />
+        </div>
+        <div className="control">
+          <span className="control-label">Care setting</span>
+          <Picker
+            label="Care setting"
+            current={CARE_LABEL[care]}
+            activeKey={care}
+            options={CARE.map((c) => ({ key: c, text: CARE_LABEL[c], hint: CARE_HINT[c], href: href({ care: c }) }))}
+          />
         </div>
 
-        <div className="control">
-          <label>Your location</label>
+        <div className="control control-wide">
+          <span className="control-label">Your location</span>
           <LocationForm key={origin ? `${origin.lat},${origin.lon}` : "none"} current={origin} />
         </div>
         {origin ? (
           <>
             <div className="control">
-              <label>Distance</label>
-              <Seg
-                label="Distance"
-                options={[null, ...RADII]}
-                active={within}
-                text={(r) => (r ? `${r} mi` : "Any")}
-                href={(r) => href({ within: r })}
+              <span className="control-label">Distance</span>
+              <DistanceSlider
+                key={within ?? "any"}
+                action={path}
+                value={within}
+                keep={Object.fromEntries(new URLSearchParams(href({ within: null }).split("?")[1] ?? ""))}
               />
             </div>
             <div className="control">
-              <label>Sort by</label>
-              <Seg label="Sort by" options={ORDERS} active={order} text={(o) => ORDER_LABEL[o]} href={(o) => href({ order: o })} />
+              <span className="control-label">Sort by</span>
+              <Picker
+                label="Sort by"
+                current={ORDER_LABEL[order]}
+                activeKey={order}
+                options={ORDERS.map((o) => ({ key: o, text: ORDER_LABEL[o], hint: ORDER_HINT[o], href: href({ order: o }) }))}
+              />
             </div>
           </>
         ) : (
@@ -181,30 +221,6 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
 
       <BeforeYouBook />
     </>
-  );
-}
-
-function Seg<T extends string | number | null>(props: {
-  label: string;
-  options: readonly T[];
-  active: T;
-  text: (o: T) => string;
-  href: (o: T) => string;
-}) {
-  return (
-    <nav className="seg" aria-label={props.label}>
-      {props.options.map((o) => (
-        <Link
-          key={String(o)}
-          href={props.href(o)}
-          className={o === props.active ? "active" : ""}
-          aria-current={o === props.active ? "true" : undefined}
-          scroll={false}
-        >
-          {props.text(o)}
-        </Link>
-      ))}
-    </nav>
   );
 }
 

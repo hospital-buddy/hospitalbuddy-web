@@ -8,6 +8,8 @@ import type { Point } from "./api";
 
 export const LOCATION_COOKIE = "hb_near";
 export const LOCATION_MAX_AGE = 60 * 60 * 24 * 30; // remembered for 30 days
+/** The distance slider's last stop, which means "any distance". */
+export const ANY_DISTANCE = 100;
 
 export type Origin = Point & {
   zip: string | null; // null when it came from the browser's "use my location"
