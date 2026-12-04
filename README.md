@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# hospitalbuddy-web
 
-## Getting Started
+The HospitalBuddy app: search a procedure, then compare what Atlanta hospitals charge for it
+(cash price, insurer rates, list price). Next.js 16 (App Router, Cache Components), deployed on
+Vercel. Data comes from [hospitalbuddy-api](https://github.com/hospital-buddy/hospitalbuddy-api).
+The marketing site lives separately in `hospitalbuddy/`.
 
-First, run the development server:
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev            # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The app calls the API at `API_URL` (default `http://localhost:8000`, i.e. the API running
+locally). To use the deployed API instead, create `.env.local` (never committed):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+API_URL=https://hospitalbuddy-api.onrender.com
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Pages
 
-## Learn More
+| URL | Shows |
+|---|---|
+| `/` | Search box, plus the CMS shoppable services grouped by category |
+| `/?q=mri back` | Procedures matching every word |
+| `/procedures/CPT/72148` | Prices at each hospital, cheapest first, with lowest/median/highest |
 
-To learn more about Next.js, take a look at the following resources:
+Comparison options live in the URL so every view can be shared: `payer=Aetna`,
+`care=outpatient|inpatient` (outpatient includes rows hospitals mark "both" or don't label),
+`sort=cash|negotiated|gross|payer`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## How it fetches data
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `lib/api.ts` is the only place that talks to the API. Server Components call it, so requests go
+  from the Next.js server to the API, never from the browser: `API_URL` is not exposed and the
+  API needs no CORS entry for this app.
+- Answers are cached for hours (`"use cache"` + `cacheLife("hours")`); prices change monthly.
+- Pages read the URL inside `<Suspense>`, so the page frame shows at once and prices stream in.
+  Render's free plan sleeps when idle, so the first request can take ~50 s ("Loading prices…").
+- Prices are compared by the API in SQL; this app only displays them.
 
-## Deploy on Vercel
+## Checks
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npx tsc --noEmit && npx eslint && npx next build
+```

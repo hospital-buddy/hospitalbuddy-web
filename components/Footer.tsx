@@ -14,8 +14,10 @@ export default async function Footer() {
           </span>
         </div>
         <p className="disclaimer">
-          HospitalBuddy provides price information for educational and planning purposes only. It is not medical
-          advice and estimates are not a guarantee of cost. In an emergency, call 911.
+          Prices come from the price files hospitals are required to publish under the federal Hospital Price
+          Transparency rule. They cover the hospital&apos;s own charge and may not include doctors&apos; fees.
+          HospitalBuddy is for planning only: it is not medical advice and prices are not a guarantee of cost. In
+          an emergency, call 911.
         </p>
         <p className="copy">© {new Date().getFullYear()} HospitalBuddy.org</p>
       </div>
