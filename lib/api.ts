@@ -2,9 +2,12 @@
 //
 // Only Server Components call these functions: the request goes from the Next.js server to
 // the API, never from the visitor's browser, so API_URL stays private and CORS isn't needed.
-// Prices change at most monthly, so each answer is cached for hours ("use cache").
+// Prices change at most monthly, so each answer is cached for hours (fetch `revalidate`).
+// Not "use cache": Cache Components don't fully work on Cloudflare Workers yet
+// (opennextjs-cloudflare PR #1318); switch back once they do.
 
-import { cacheLife } from "next/cache";
+const HOUR = 60 * 60;
+const DAY = 24 * HOUR;
 
 const API_URL = (process.env.API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
@@ -80,27 +83,23 @@ export class ApiError extends Error {
 
 type Query = Record<string, string | number | boolean | string[] | null | undefined>;
 
-async function get<T>(path: string, query: Query = {}): Promise<T | null> {
+async function get<T>(path: string, query: Query = {}, revalidate = HOUR): Promise<T | null> {
   const url = new URL(API_URL + path);
   for (const [key, value] of Object.entries(query)) {
     if (value === null || value === undefined || value === "") continue;
     for (const v of Array.isArray(value) ? value : [value]) url.searchParams.append(key, String(v));
   }
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  const res = await fetch(url, { headers: { Accept: "application/json" }, next: { revalidate } });
   if (res.status === 404) return null; // e.g. a code we have no prices for
   if (!res.ok) throw new ApiError(res.status, `API ${res.status} for ${url.pathname}`);
   return (await res.json()) as T;
 }
 
 export async function searchProcedures(q: string): Promise<Procedure[]> {
-  "use cache";
-  cacheLife("hours");
   return (await get<Procedure[]>("/procedures", { q, limit: 50 })) ?? [];
 }
 
 export async function shoppableProcedures(): Promise<Procedure[]> {
-  "use cache";
-  cacheLife("hours");
   return (await get<Procedure[]>("/procedures", { shoppable: true, limit: 100 })) ?? [];
 }
 
@@ -125,8 +124,6 @@ export async function comparePrices(args: {
   within: number | null;
   order: Order;
 }): Promise<PriceComparison | null> {
-  "use cache";
-  cacheLife("hours");
   const o = args.origin;
   return get<PriceComparison>("/prices", {
     code: args.code,
@@ -144,13 +141,9 @@ export async function comparePrices(args: {
 
 /** A Georgia ZIP code's centre point, or null if the API doesn't know it. */
 export async function zipLocation(zip: string): Promise<Point | null> {
-  "use cache";
-  cacheLife("days");
-  return get<Point>(`/locations/zip/${encodeURIComponent(zip)}`);
+  return get<Point>(`/locations/zip/${encodeURIComponent(zip)}`, {}, DAY);
 }
 
 export async function payersFor(code: string, codeType: string): Promise<Payer[]> {
-  "use cache";
-  cacheLife("hours");
   return (await get<Payer[]>("/payers", { code, code_type: codeType })) ?? [];
 }

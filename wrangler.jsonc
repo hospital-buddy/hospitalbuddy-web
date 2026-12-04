@@ -1,0 +1,19 @@
+{
+  // Cloudflare Worker for the HospitalBuddy app, built with @opennextjs/cloudflare.
+  // Build + deploy: `npm run deploy`. Local preview on workerd: `npm run preview`.
+  // API_URL is a runtime variable: set it in the Cloudflare dashboard (Worker > Settings >
+  // Variables), not here; deploys keep dashboard vars (`--keep-vars` in package.json).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hospitalbuddy-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "hospitalbuddy-web" }],
+  // "use cache" entries live here, so cached API answers survive across requests and isolates.
+  "r2_buckets": [{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "hospitalbuddy-web-cache" }],
+  // Background revalidation for time-based caching (cacheLife).
+  "durable_objects": { "bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DOQueueHandler"] }],
+  "observability": { "enabled": true }
+}

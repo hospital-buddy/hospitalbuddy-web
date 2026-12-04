@@ -1,9 +1,6 @@
 import Logo from "./Logo";
 
-export default async function Footer() {
-  "use cache";
-
-  // Cached so the year is prerendered once instead of read at build/request time.
+export default function Footer() {
   return (
     <footer className="footer">
       <div className="container footer-inner">
