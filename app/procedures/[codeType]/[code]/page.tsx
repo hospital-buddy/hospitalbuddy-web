@@ -1,7 +1,10 @@
 import Form from "next/form";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import DistanceMap, { type MapPin } from "@/components/DistanceMap";
+import LocationForm from "@/components/LocationForm";
 import PayerSelect from "@/components/PayerSelect";
 import {
   comparePrices,
@@ -9,9 +12,11 @@ import {
   type Basis,
   type CareFilter,
   type HospitalPrice,
+  type Order,
   type PriceComparison,
 } from "@/lib/api";
-import { SETTING_LABEL, basisLabel, procedureTitle, usd } from "@/lib/format";
+import { SETTING_LABEL, basisLabel, miles, procedureTitle, usd } from "@/lib/format";
+import { LOCATION_COOKIE, decodeOrigin, type Origin } from "@/lib/location";
 
 type Props = PageProps<"/procedures/[codeType]/[code]">;
 
@@ -33,43 +38,66 @@ export default function ProcedurePage(props: Props) {
 const CARE: CareFilter[] = ["all", "outpatient", "inpatient"];
 const CARE_LABEL: Record<CareFilter, string> = { all: "All", outpatient: "Outpatient", inpatient: "Inpatient" };
 const BASES: Basis[] = ["cash", "negotiated", "gross", "payer"];
+const RADII = [10, 25, 50] as const;
+const ORDERS: Order[] = ["price", "distance", "value"];
+const ORDER_LABEL: Record<Order, string> = { price: "Lowest price", distance: "Nearest", value: "Best value" };
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
 }
 
+type View = { payer: string | null; care: CareFilter; sort: Basis | null; within: number | null; order: Order };
+
 async function Comparison({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
   const { codeType, code } = await params;
   const query = await searchParams;
+  const origin = decodeOrigin((await cookies()).get(LOCATION_COOKIE)?.value);
+
   const payer = first(query.payer)?.trim() || null;
   const careRaw = first(query.care) as CareFilter | undefined;
   const care: CareFilter = careRaw && CARE.includes(careRaw) ? careRaw : "all";
   const sortRaw = first(query.sort) as Basis | undefined;
-  // "Sort by insurer" only makes sense once an insurer is chosen.
+  // "Compare by insurer" only makes sense once an insurer is chosen.
   const sort = sortRaw && BASES.includes(sortRaw) && (sortRaw !== "payer" || payer) ? sortRaw : null;
+  // Distance options need a location; without one they're ignored (not an error).
+  const withinRaw = Number(first(query.within));
+  const within = origin && (RADII as readonly number[]).includes(withinRaw) ? withinRaw : null;
+  const orderRaw = first(query.order) as Order | undefined;
+  const order: Order = origin && orderRaw && ORDERS.includes(orderRaw) ? orderRaw : "price";
+  const view: View = { payer, care, sort, within, order };
 
   const codeT = decodeURIComponent(codeType);
   const codeV = decodeURIComponent(code);
   // Both requests go out at once.
   const [data, payers] = await Promise.all([
-    comparePrices({ code: codeV, codeType: codeT, payer, care, basis: sort }),
+    comparePrices({ code: codeV, codeType: codeT, payer, care, basis: sort, origin, within, order }),
     payersFor(codeV, codeT),
   ]);
   if (!data) notFound();
 
   const path = `/procedures/${codeType}/${code}`;
-  const href = (over: { payer?: string | null; care?: CareFilter; sort?: Basis | null }) => {
-    const next = { payer, care, sort, ...over };
+  const href = (over: Partial<View>) => {
+    const next = { ...view, ...over };
     const qs = new URLSearchParams();
     if (next.payer) qs.set("payer", next.payer);
     if (next.care !== "all") qs.set("care", next.care);
     if (next.sort) qs.set("sort", next.sort);
+    if (next.within) qs.set("within", String(next.within));
+    if (next.order !== "price") qs.set("order", next.order);
     const s = qs.toString();
     return s ? `${path}?${s}` : path;
   };
 
   const p = data.procedure;
-  const sortOptions: Basis[] = payer ? ["payer", "cash", "negotiated", "gross"] : ["cash", "negotiated", "gross"];
+  const bases: Basis[] = payer ? ["payer", "cash", "negotiated", "gross"] : ["cash", "negotiated", "gross"];
+  // Numbered once, in list order; the map uses the same numbers (one dot per hospital).
+  const pins: MapPin[] = [];
+  const seen = new Set<string>();
+  data.prices.forEach((row, i) => {
+    if (seen.has(row.hospital.hospital_id)) return;
+    seen.add(row.hospital.hospital_id);
+    pins.push({ row, n: i + 1, price: basisValue(row, data.basis) });
+  });
 
   return (
     <>
@@ -82,12 +110,14 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
         </p>
       </header>
 
-      <section className="controls card">
+      <section className="controls card" aria-label="Comparison options">
         <Form action={path} className="control">
           <label>Your insurance</label>
           <div className="row">
             <PayerSelect payers={payers} value={payer ?? ""} />
             {care !== "all" && <input type="hidden" name="care" value={care} />}
+            {within && <input type="hidden" name="within" value={within} />}
+            {order !== "price" && <input type="hidden" name="order" value={order} />}
             <noscript>
               <button type="submit" className="btn btn-sm btn-ghost">
                 Show
@@ -97,46 +127,84 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
         </Form>
         <div className="control">
           <label>Care setting</label>
-          <nav className="seg" aria-label="Care setting">
-            {CARE.map((c) => (
-              <Link key={c} href={href({ care: c })} className={c === care ? "active" : ""} scroll={false}>
-                {CARE_LABEL[c]}
-              </Link>
-            ))}
-          </nav>
+          <Seg label="Care setting" options={CARE} active={care} text={(c) => CARE_LABEL[c]} href={(c) => href({ care: c })} />
         </div>
         <div className="control">
-          <label>Sort by</label>
-          <nav className="seg" aria-label="Sort by">
-            {sortOptions.map((b) => (
-              <Link
-                key={b}
-                href={href({ sort: b })}
-                className={b === data.basis ? "active" : ""}
-                scroll={false}
-              >
-                {basisLabel(b, payer)}
-              </Link>
-            ))}
-          </nav>
+          <label>Price to compare</label>
+          <Seg label="Price to compare" options={bases} active={data.basis} text={(b) => basisLabel(b, payer)} href={(b) => href({ sort: b })} />
         </div>
+
+        <div className="control">
+          <label>Your location</label>
+          <LocationForm key={origin ? `${origin.lat},${origin.lon}` : "none"} current={origin} />
+        </div>
+        {origin ? (
+          <>
+            <div className="control">
+              <label>Distance</label>
+              <Seg
+                label="Distance"
+                options={[null, ...RADII]}
+                active={within}
+                text={(r) => (r ? `${r} mi` : "Any")}
+                href={(r) => href({ within: r })}
+              />
+            </div>
+            <div className="control">
+              <label>Sort by</label>
+              <Seg label="Sort by" options={ORDERS} active={order} text={(o) => ORDER_LABEL[o]} href={(o) => href({ order: o })} />
+            </div>
+          </>
+        ) : (
+          <p className="control hint muted">Add a ZIP code to see how far each hospital is and sort by distance.</p>
+        )}
       </section>
 
-      <Summary data={data} />
+      <Highlights data={data} origin={origin} />
       <Explainer />
 
-      <ol className="results">
-        {data.prices.map((row) => (
-          <PriceRow
-            key={`${row.hospital.hospital_id}-${row.setting}`}
-            row={row}
-            data={data}
-            // Every hospital tied for the lowest price gets the badge, not just the first.
-            lowest={data.stats.min !== null && basisValue(row, data.basis) === data.stats.min}
-          />
-        ))}
-      </ol>
+      <div className={origin ? "compare with-map" : "compare"}>
+        <ol className="results">
+          {data.prices.map((row, i) => (
+            <PriceRow
+              key={`${row.hospital.hospital_id}-${row.setting}`}
+              n={i + 1}
+              row={row}
+              data={data}
+              // Every hospital tied for the lowest price gets the badge, not just the first.
+              lowest={data.stats.min !== null && basisValue(row, data.basis) === data.stats.min}
+            />
+          ))}
+        </ol>
+        {origin && pins.length > 0 && <DistanceMap origin={origin} label={origin.label} pins={pins} />}
+      </div>
+
+      <BeforeYouBook />
     </>
+  );
+}
+
+function Seg<T extends string | number | null>(props: {
+  label: string;
+  options: readonly T[];
+  active: T;
+  text: (o: T) => string;
+  href: (o: T) => string;
+}) {
+  return (
+    <nav className="seg" aria-label={props.label}>
+      {props.options.map((o) => (
+        <Link
+          key={String(o)}
+          href={props.href(o)}
+          className={o === props.active ? "active" : ""}
+          aria-current={o === props.active ? "true" : undefined}
+          scroll={false}
+        >
+          {props.text(o)}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -144,71 +212,175 @@ function basisValue(row: HospitalPrice, basis: Basis): number | null {
   return { cash: row.cash, negotiated: row.negotiated_median, gross: row.gross, payer: row.payer_rate }[basis];
 }
 
-function Summary({ data }: { data: PriceComparison }) {
+/** Three summary cards (from the first prototype): the pick, the spread, the nearest. */
+function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | null }) {
   const { stats, basis, payer } = data;
-  const what = {
-    cash: "a cash price",
-    negotiated: "insurer rates",
-    gross: "a list price",
-    payer: `a rate for ${payer}`,
-  }[basis];
+  const what = { cash: "a cash price", negotiated: "insurer rates", gross: "a list price", payer: `a rate for ${payer}` }[
+    basis
+  ];
   if (!stats.n_hospitals) {
-    return <p className="summary">No hospital here publishes {what} for this procedure.</p>;
+    return (
+      <p className="summary">
+        No hospital {data.within_mi ? `within ${data.within_mi} miles ` : ""}publishes {what} for this procedure.
+      </p>
+    );
   }
+  const label = basis === "payer" ? basisLabel(basis, payer) : basisLabel(basis, payer).toLowerCase();
+  const priced = data.prices.filter((r) => basisValue(r, basis) !== null);
+  // The API ranks "best value" in SQL; here we only pick out rows it already marked.
+  const best = origin ? priced.find((r) => r.value_rank === 1) : undefined;
+  const cheapest = priced.filter((r) => basisValue(r, basis) === stats.min);
+  const nearest = origin
+    ? priced.reduce<HospitalPrice | undefined>(
+        (a, r) => (a === undefined || (r.distance_mi ?? Infinity) < (a.distance_mi ?? Infinity) ? r : a),
+        undefined,
+      )
+    : undefined;
+  const spread = stats.min && stats.max ? stats.max / stats.min : null;
+
   return (
-    <p className="summary">
-      <strong>{stats.n_hospitals}</strong> {stats.n_hospitals === 1 ? "hospital publishes" : "hospitals publish"}{" "}
-      {what}: lowest <strong>{usd(stats.min)}</strong> · median <strong>{usd(stats.median)}</strong> · highest{" "}
-      <strong>{usd(stats.max)}</strong>
-    </p>
+    <section className="highlights" aria-label="Summary">
+      {best ? (
+        <div className="hl-card pick">
+          <span className="hl-label">Best value near {origin!.label}</span>
+          <strong className="hl-name">{best.hospital.hospital_name}</strong>
+          <span className="hl-sub">
+            <b>{usd(basisValue(best, basis))}</b> {label} · {miles(best.distance_mi)}
+          </span>
+        </div>
+      ) : (
+        <div className="hl-card pick">
+          <span className="hl-label">Lowest {label}</span>
+          <strong className="hl-name">
+            {cheapest[0].hospital.hospital_name}
+            {cheapest.length > 1 ? ` + ${cheapest.length - 1} more` : ""}
+          </strong>
+          <span className="hl-sub">
+            <b>{usd(stats.min)}</b>
+          </span>
+        </div>
+      )}
+      <div className="hl-card">
+        <span className="hl-label">
+          {stats.n_hospitals} {stats.n_hospitals === 1 ? "hospital publishes" : "hospitals publish"} {what}
+          {data.within_mi ? ` within ${data.within_mi} mi` : ""}
+        </span>
+        <strong className="hl-big">
+          {usd(stats.min)} – {usd(stats.max)}
+        </strong>
+        <span className="hl-sub">
+          median {usd(stats.median)}
+          {spread && spread >= 1.1 ? ` · highest is ${spread.toFixed(1)}× the lowest` : ""}
+        </span>
+      </div>
+      {nearest ? (
+        <div className="hl-card">
+          <span className="hl-label">Nearest</span>
+          <strong className="hl-name">{nearest.hospital.hospital_name}</strong>
+          <span className="hl-sub">
+            {miles(nearest.distance_mi)} · <b>{usd(basisValue(nearest, basis))}</b>
+          </span>
+        </div>
+      ) : (
+        <div className="hl-card muted-card">
+          <span className="hl-label">Nearest</span>
+          <span className="hl-sub">Add your ZIP code above to see distances.</span>
+        </div>
+      )}
+    </section>
   );
 }
 
-function PriceRow({ row, data, lowest }: { row: HospitalPrice; data: PriceComparison; lowest: boolean }) {
+function PriceRow({ n, row, data, lowest }: { n: number; row: HospitalPrice; data: PriceComparison; lowest: boolean }) {
   const main = basisValue(row, data.basis);
   const h = row.hospital;
+  const max = data.stats.max;
+  // Cash vs your insurer, when both are known here (idea from the first prototype).
+  const cashVsPayer =
+    data.payer && row.cash !== null && row.payer_rate !== null && row.cash !== row.payer_rate
+      ? row.cash < row.payer_rate
+        ? `Cash is ${usd(row.payer_rate - row.cash)} less than the ${data.payer} rate here.`
+        : `The ${data.payer} rate is ${usd(row.cash - row.payer_rate)} less than cash here.`
+      : null;
+
   return (
-    <li className={`result card${lowest ? " best" : ""}`}>
-      <div className="r-info">
-        <div className="r-title">
-          <strong>{h.hospital_name}</strong>
-          {lowest && <span className="badge">Lowest</span>}
-          <span className="pill">{SETTING_LABEL[row.setting]}</span>
+    <li id={`row-${n}`} className={`result card${lowest ? " best" : ""}`}>
+      <div className="r-main">
+        <div className="r-info">
+          <div className="r-title">
+            {data.origin && <span className="r-num">{n}</span>}
+            <strong>{h.hospital_name}</strong>
+            {lowest && <span className="badge">Lowest</span>}
+            <span className="pill">{SETTING_LABEL[row.setting]}</span>
+          </div>
+          <div className="r-meta">
+            {row.distance_mi !== null && <b>{miles(row.distance_mi)} · </b>}
+            {h.system_name}
+            {h.address ? ` · ${h.address}` : ""}
+          </div>
+          <dl className="r-other">
+            {data.payer && data.basis !== "payer" && <Other label={`${data.payer}`} value={row.payer_rate} />}
+            {data.basis !== "cash" && <Other label="Cash" value={row.cash} />}
+            {data.basis !== "negotiated" && (
+              <Other
+                label="Insurers"
+                value={row.negotiated_median}
+                extra={
+                  row.negotiated_min !== null && row.negotiated_max !== null && row.negotiated_min !== row.negotiated_max
+                    ? `${usd(row.negotiated_min)}–${usd(row.negotiated_max)}`
+                    : undefined
+                }
+              />
+            )}
+            {data.basis !== "gross" && <Other label="List" value={row.gross} />}
+          </dl>
+          {cashVsPayer && <p className="r-note">{cashVsPayer}</p>}
         </div>
-        <div className="r-meta">
-          {h.system_name}
-          {h.address ? ` · ${h.address}` : ""}
-        </div>
-        <dl className="r-other">
-          {data.payer && data.basis !== "payer" && <Other label={`${data.payer}`} value={row.payer_rate} />}
-          {data.basis !== "cash" && <Other label="Cash" value={row.cash} />}
-          {data.basis !== "negotiated" && (
-            <Other
-              label="Insurers"
-              value={row.negotiated_median}
-              extra={
-                row.negotiated_min !== null && row.negotiated_max !== null && row.negotiated_min !== row.negotiated_max
-                  ? `${usd(row.negotiated_min)}–${usd(row.negotiated_max)}`
-                  : undefined
-              }
-            />
+        <div className="r-price">
+          {main === null ? (
+            <span className="amt none">Not published</span>
+          ) : (
+            <span className={`amt ${row.price_band ?? ""}`}>{usd(main)}</span>
           )}
-          {data.basis !== "gross" && <Other label="List" value={row.gross} />}
-        </dl>
+          <small>
+            {basisLabel(data.basis, data.payer)}
+            {data.basis === "payer" && row.payer_plans ? ` · ${row.payer_plans} plan${row.payer_plans > 1 ? "s" : ""}` : ""}
+          </small>
+        </div>
       </div>
-      <div className="r-price">
-        {main === null ? (
-          <span className="amt none">Not published</span>
-        ) : (
-          <span className="amt">{usd(main)}</span>
-        )}
-        <small>
-          {basisLabel(data.basis, data.payer)}
-          {data.basis === "payer" && row.payer_plans ? ` · ${row.payer_plans} plan${row.payer_plans > 1 ? "s" : ""}` : ""}
-        </small>
+      {main !== null && max ? (
+        // Bars share one scale, so lengths compare across hospitals; the tick is the median.
+        <div className={`bar ${row.price_band ?? ""}`} aria-hidden="true">
+          <i style={{ width: `${(100 * main) / max}%` }} />
+          {data.stats.median !== null && <b style={{ left: `${(100 * data.stats.median) / max}%` }} />}
+        </div>
+      ) : null}
+      <div className="r-actions">
+        <a href={mapsUrl("dir", h)} target="_blank" rel="noopener noreferrer">
+          Directions ↗
+        </a>
+        <a href={mapsUrl("search", h)} target="_blank" rel="noopener noreferrer">
+          Phone, hours &amp; website ↗
+        </a>
       </div>
     </li>
   );
+}
+
+/** Google Maps links (no API key needed). The place ID, when we have one, pins the exact
+ *  listing; otherwise Google searches by name and address. Your location is never included:
+ *  for directions, Google Maps asks for the starting point itself. */
+function mapsUrl(kind: "dir" | "search", h: HospitalPrice["hospital"]): string {
+  const q = [h.hospital_name, h.address ?? "GA"].join(", ");
+  const qs = new URLSearchParams({ api: "1" });
+  if (kind === "dir") {
+    qs.set("destination", q);
+    if (h.google_place_id) qs.set("destination_place_id", h.google_place_id);
+  } else {
+    qs.set("query", q);
+    if (h.google_place_id) qs.set("query_place_id", h.google_place_id);
+  }
+  return `https://www.google.com/maps/${kind}/?${qs}`;
 }
 
 function Other({ label, value, extra }: { label: string; value: number | null; extra?: string }) {
@@ -244,7 +416,45 @@ function Explainer() {
           <strong>Setting</strong>: some hospitals price a procedure differently as an outpatient visit or during a
           hospital stay, so the same hospital can appear twice.
         </li>
+        <li>
+          <strong>Colours and bars</strong>: green prices are at least 15% below the median of the hospitals shown,
+          red at least 15% above. Bars share one scale; the tick marks the median.
+        </li>
+        <li>
+          <strong>Distance</strong> is a straight line from your ZIP code&apos;s centre (or your location), not
+          driving distance. <strong>Best value</strong> weighs price (65%) and distance (35%).
+        </li>
       </ul>
     </details>
+  );
+}
+
+function BeforeYouBook() {
+  return (
+    <section className="next-steps card">
+      <h2>Before you book</h2>
+      <ul>
+        <li>
+          <strong>These are the hospital&apos;s charges, not a quote.</strong> Doctors&apos; fees (for example, the
+          radiologist who reads a scan) are usually billed separately.
+        </li>
+        <li>
+          <strong>Paying yourself?</strong> When you schedule, ask the hospital for a{" "}
+          <em>Good Faith Estimate</em>. It&apos;s your right under the federal No Surprises Act, and if the final bill
+          is $400 or more above the estimate, you can dispute it.{" "}
+          <a href="https://www.cms.gov/nosurprises" target="_blank" rel="noopener noreferrer">
+            Learn more at CMS.gov ↗
+          </a>
+        </li>
+        <li>
+          <strong>Using insurance?</strong> Call the number on your insurance card to check the hospital is in your
+          network and what you&apos;ll owe after your deductible and coinsurance.
+        </li>
+        <li>
+          <strong>To book</strong>, call the hospital or use its website: “Phone, hours &amp; website” on each
+          hospital opens its Google Maps listing.
+        </li>
+      </ul>
+    </section>
   );
 }

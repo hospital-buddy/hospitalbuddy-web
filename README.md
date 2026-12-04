@@ -29,7 +29,20 @@ API_URL=https://hospitalbuddy-api.onrender.com
 
 Comparison options live in the URL so every view can be shared: `payer=Aetna`,
 `care=outpatient|inpatient` (outpatient includes rows hospitals mark "both" or don't label),
-`sort=cash|negotiated|gross|payer`.
+`sort=cash|negotiated|gross|payer` (the price compared), and with a location
+`within=10|25|50` and `order=price|distance|value`.
+
+## Location and next steps
+
+- "Your location" takes a Georgia ZIP code or the browser's location. A Server Action
+  (`app/actions.ts`) stores it in an httpOnly cookie (`hb_near`, 30 days), rounded to about
+  1 km, so it never appears in shared links. The API turns ZIPs into points and measures
+  distances in SQL (`lib/location.ts` has the cookie format).
+- With a location: miles on each hospital, "Best value" / "Nearest" sorting, a radius filter,
+  and a distance map (`components/DistanceMap.tsx`, plain SVG, no map service).
+- Each hospital links to Google Maps for directions and its phone, hours and website (no API
+  key; the pipeline's Google place IDs make the links exact). "Before you book" explains Good
+  Faith Estimates and checking with your insurer: hospitals offer no public booking API.
 
 ## How it fetches data
 

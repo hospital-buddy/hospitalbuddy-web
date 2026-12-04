@@ -29,6 +29,7 @@ export type HospitalSummary = {
   region: string | null;
   lat: number | null;
   lon: number | null;
+  google_place_id: string | null; // exact Google Maps listing, when the pipeline found one
 };
 
 export type Setting = "outpatient" | "inpatient" | "both" | "unspecified";
@@ -46,13 +47,22 @@ export type HospitalPrice = {
   n_payers: number;
   payer_rate: number | null;
   payer_plans: number | null;
+  distance_mi: number | null; // straight-line miles from the given location
+  value_rank: number | null; // 1 = best mix of price and distance
+  price_band: "low" | "mid" | "high" | null; // vs the median of the rows shown
 };
+
+export type Order = "price" | "distance" | "value";
+export type Point = { lat: number; lon: number };
 
 export type PriceComparison = {
   procedure: Procedure;
   basis: Basis;
+  order: Order;
   payer: string | null;
   region: string | null;
+  origin: Point | null;
+  within_mi: number | null;
   stats: { n_hospitals: number; min: number | null; median: number | null; max: number | null };
   prices: HospitalPrice[];
 };
@@ -109,17 +119,34 @@ export async function comparePrices(args: {
   payer: string | null;
   care: CareFilter;
   basis: Basis | null;
+  // The visitor's location, already rounded (see lib/location.ts). Without it, the API
+  // can't measure distance, so `within` and `order` other than "price" are dropped.
+  origin: Point | null;
+  within: number | null;
+  order: Order;
 }): Promise<PriceComparison | null> {
   "use cache";
   cacheLife("hours");
+  const o = args.origin;
   return get<PriceComparison>("/prices", {
     code: args.code,
     code_type: args.codeType,
     payer: args.payer,
     setting: SETTINGS[args.care],
     basis: args.basis,
+    lat: o?.lat,
+    lon: o?.lon,
+    within: o ? args.within : null,
+    order: o ? args.order : "price",
     limit: 200,
   });
+}
+
+/** A Georgia ZIP code's centre point, or null if the API doesn't know it. */
+export async function zipLocation(zip: string): Promise<Point | null> {
+  "use cache";
+  cacheLife("days");
+  return get<Point>(`/locations/zip/${encodeURIComponent(zip)}`);
 }
 
 export async function payersFor(code: string, codeType: string): Promise<Payer[]> {

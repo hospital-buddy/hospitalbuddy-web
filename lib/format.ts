@@ -35,3 +35,8 @@ export function basisLabel(basis: Basis, payer: string | null): string {
 export function procedureTitle(p: { name: string | null; description: string | null; code: string }) {
   return p.name ?? p.description ?? p.code;
 }
+
+/** 4.23 -> "4.2 mi"; null -> "" */
+export function miles(n: number | null | undefined): string {
+  return n === null || n === undefined ? "" : `${n.toFixed(1)} mi`;
+}
