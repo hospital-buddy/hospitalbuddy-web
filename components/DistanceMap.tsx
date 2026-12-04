@@ -1,10 +1,12 @@
 import type { HospitalPrice, Point } from "@/lib/api";
 import { usd } from "@/lib/format";
+import DistanceRings from "./DistanceRings";
 import HospitalMap, { type MapPoint } from "./HospitalMap";
 
 // The map beside the list: you, plus one numbered pin per hospital, coloured like its price.
 // Pin numbers match the list; clicking one jumps to it. This part is a Server Component (the
-// caption and legend need no JavaScript); the map itself is the client-side HospitalMap.
+// caption and legend need no JavaScript); the map itself is the client-side HospitalMap, with the
+// SVG DistanceRings as a fallback for browsers that can't draw it.
 
 export type MapPin = { row: HospitalPrice; n: number; price: number | null };
 
@@ -27,7 +29,7 @@ export default function DistanceMap({ origin, label, pins }: { origin: Point; la
         <strong>Map</strong>
         <span className="muted">{points.length} hospitals</span>
       </figcaption>
-      <HospitalMap origin={origin} points={points} />
+      <HospitalMap origin={origin} points={points} fallback={<DistanceRings origin={origin} points={points} />} />
       <div className="legend">
         <span>
           <i style={{ background: "var(--good)" }} />

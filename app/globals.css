@@ -175,13 +175,24 @@ a { color: var(--brand); }
 .map { position: sticky; top: 80px; margin: 0; padding: 12px 12px 6px; box-shadow: none; }
 .map figcaption { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px 6px; font-size: 0.9rem; }
 .map-canvas { height: 420px; border-radius: 8px; overflow: hidden; background: var(--bar); }
-.map-failed { padding: 24px 8px; font-size: 0.9rem; }
+.rings { display: block; width: 100%; height: auto; }
+.rings .ring { fill: none; stroke: var(--line); }
+.rings .ring-label { font-size: 10px; fill: var(--muted); }
+.rings .pin { stroke: #fff; stroke-width: 2; }
+.rings a:hover .pin, .rings a:focus .pin { stroke: var(--ink); }
+.rings .pin-label { font-size: 10px; font-weight: 700; fill: #fff; text-anchor: middle; pointer-events: none; }
+.rings .you { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+.rings .you-label { font-size: 11px; font-weight: 700; fill: var(--ink); }
 .map-pin { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); color: #fff; font: 700 11px/1 system-ui, sans-serif; text-decoration: none; cursor: pointer; }
 .map-pin:hover, .map-pin:focus-visible { border-color: var(--ink); outline: none; z-index: 2; }
 .map-pin.band-low { background: var(--good); }
 .map-pin.band-mid { background: var(--muted); }
 .map-pin.band-high { background: var(--high); }
 .map-pin.band-none { background: var(--line); color: var(--ink); }
+.map-marker { background: none; border: 0; } /* Leaflet's wrapper around our pins */
+.map-canvas.leaflet-container { font: inherit; z-index: 0; }
+.leaflet-container a.map-pin { color: #fff; } /* Leaflet colours every link blue */
+.leaflet-container a.map-pin.band-none { color: var(--ink); }
 .map-you { z-index: 1; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; box-shadow: 0 0 0 6px rgb(0 0 0 / 0.12); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 4px; font-size: 0.78rem; color: var(--muted); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
@@ -243,6 +254,7 @@ a { color: var(--brand); }
   .compare.with-map { grid-template-columns: 1fr; }
   .map { position: static; order: -1; }
   .map-canvas { height: 300px; }
+  .rings { max-height: 320px; }
   .result { padding: 14px 16px; }
   .r-main { flex-direction: column; gap: 8px; }
   .r-price { text-align: left; }
