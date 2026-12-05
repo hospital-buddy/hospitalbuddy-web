@@ -8,17 +8,16 @@ site lives separately in `hospitalbuddy/`.
 
 ## Deploy (Cloudflare)
 
-Config: `wrangler.jsonc` (Worker, R2 cache bucket, revalidation queue) and `open-next.config.ts`.
+Config: `wrangler.jsonc` (Worker, KV cache namespace, revalidation queue) and `open-next.config.ts`.
 
 ```bash
 npx wrangler login
-npx wrangler r2 bucket create hospitalbuddy-web-cache   # once
 npm run preview        # build and run on workerd locally, http://localhost:8787
 npm run deploy         # build and deploy
 ```
 
-- `API_URL` is read at runtime: set it in the Cloudflare dashboard (Worker > Settings >
-  Variables and Secrets). Deploys keep dashboard variables (`--keep-vars`).
+- `API_URL` is read at runtime from `vars` in `wrangler.jsonc` (the public Render URL).
+  Secrets added later in the dashboard survive deploys (`--keep-vars`).
 - Or connect the repo in Workers Builds: build command `npx opennextjs-cloudflare build`,
   deploy command `npx opennextjs-cloudflare deploy -- --keep-vars`.
 - Cache Components (`cacheComponents`, `"use cache"`) are off: Workers can't resume Partial
