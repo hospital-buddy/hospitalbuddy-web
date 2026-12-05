@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import CompareView from "@/components/CompareView";
 import DistanceMap, { type MapPin } from "@/components/DistanceMap";
 import DistanceSlider from "@/components/DistanceSlider";
+import Icon from "@/components/Icon";
 import LocationForm from "@/components/LocationForm";
 import Picker from "@/components/Picker";
 import {
@@ -278,7 +279,10 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
     <section className="highlights" aria-label="Summary">
       {best ? (
         <div className="hl-card pick">
-          <span className="hl-label">Top for price + distance near {origin!.label}</span>
+          <span className="hl-label">
+            <Icon name="tag" />
+            Top for price + distance near {origin!.label}
+          </span>
           <strong className="hl-name">{best.hospital.hospital_name}</strong>
           <span className="hl-sub">
             <b>{usd(basisValue(best, basis))}</b> {label} · {miles(best.distance_mi)}
@@ -286,7 +290,10 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
         </div>
       ) : (
         <div className="hl-card pick">
-          <span className="hl-label">Lowest {label}</span>
+          <span className="hl-label">
+            <Icon name="tag" />
+            Lowest {label}
+          </span>
           <strong className="hl-name">
             {cheapest[0].hospital.hospital_name}
             {cheapest.length > 1 ? ` + ${cheapest.length - 1} more` : ""}
@@ -298,6 +305,7 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
       )}
       <div className="hl-card">
         <span className="hl-label">
+          <Icon name="range" />
           {stats.n_hospitals} {stats.n_hospitals === 1 ? "hospital publishes" : "hospitals publish"} {what}
           {data.within_mi ? ` within ${data.within_mi} mi` : ""}
         </span>
@@ -311,7 +319,10 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
       </div>
       {nearest ? (
         <div className="hl-card">
-          <span className="hl-label">Nearest</span>
+          <span className="hl-label">
+            <Icon name="pin" />
+            Nearest
+          </span>
           <strong className="hl-name">{nearest.hospital.hospital_name}</strong>
           <span className="hl-sub">
             {miles(nearest.distance_mi)} · <b>{usd(basisValue(nearest, basis))}</b>
@@ -319,7 +330,10 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
         </div>
       ) : (
         <div className="hl-card muted-card">
-          <span className="hl-label">Nearest</span>
+          <span className="hl-label">
+            <Icon name="pin" />
+            Nearest
+          </span>
           <span className="hl-sub">Add your ZIP code above to see distances.</span>
         </div>
       )}
