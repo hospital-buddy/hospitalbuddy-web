@@ -37,6 +37,15 @@ export function procedureTitle(p: { name: string | null; description: string | n
 }
 
 /** 4.23 -> "4.2 mi"; null -> "" */
+/** "2026-07-01" -> "Jul 1, 2026". Read as UTC so the day never shifts with the time zone. */
+export function fileDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(d.getTime())
+    ? null
+    : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
 export function miles(n: number | null | undefined): string {
   return n === null || n === undefined ? "" : `${n.toFixed(1)} mi`;
 }

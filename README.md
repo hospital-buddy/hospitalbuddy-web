@@ -38,8 +38,13 @@ Comparison options live in the URL so every view can be shared: `payer=Aetna`,
   (`app/actions.ts`) stores it in an httpOnly cookie (`hb_near`, 30 days), rounded to about
   1 km, so it never appears in shared links. The API turns ZIPs into points and measures
   distances in SQL (`lib/location.ts` has the cookie format).
-- With a location: miles on each hospital, "Best value" / "Nearest" sorting, a radius filter,
-  and a distance map (`components/DistanceMap.tsx`, plain SVG, no map service).
+- With a location: straight-line miles on each hospital, "Nearest" / "Price + distance"
+  sorting, a 1-99 mi distance slider, and a map (`components/HospitalMap.tsx` picks the best
+  one the browser can draw: MapLibre + OpenFreeMap with WebGL 2, else Leaflet + OpenStreetMap
+  image tiles, else an SVG ring diagram).
+- Options are compact dropdowns (`components/Picker.tsx`, searchable for insurers). Each card
+  names what's not published, labels the median on its bar, and links the hospital's price
+  file with the date inside it.
 - Each hospital links to Google Maps for directions and its phone, hours and website (no API
   key; the pipeline's Google place IDs make the links exact). "Before you book" explains Good
   Faith Estimates and checking with your insurer: hospitals offer no public booking API.

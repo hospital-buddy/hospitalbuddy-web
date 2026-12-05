@@ -30,6 +30,8 @@ export type HospitalSummary = {
   lat: number | null;
   lon: number | null;
   google_place_id: string | null; // exact Google Maps listing, when the pipeline found one
+  file_last_updated: string | null; // "2026-07-01": the date inside the hospital's price file
+  mrf_url: string; // the hospital's published price file (often a very large CSV/JSON)
 };
 
 export type Setting = "outpatient" | "inpatient" | "both" | "unspecified";

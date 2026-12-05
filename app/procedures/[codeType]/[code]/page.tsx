@@ -15,7 +15,7 @@ import {
   type Order,
   type PriceComparison,
 } from "@/lib/api";
-import { SETTING_LABEL, basisLabel, miles, procedureTitle, usd } from "@/lib/format";
+import { SETTING_LABEL, basisLabel, fileDate, miles, procedureTitle, usd } from "@/lib/format";
 import { ANY_DISTANCE, LOCATION_COOKIE, decodeOrigin, type Origin } from "@/lib/location";
 
 type Props = PageProps<"/procedures/[codeType]/[code]">;
@@ -39,11 +39,12 @@ const CARE: CareFilter[] = ["all", "outpatient", "inpatient"];
 const CARE_LABEL: Record<CareFilter, string> = { all: "All", outpatient: "Outpatient", inpatient: "Inpatient" };
 const BASES: Basis[] = ["cash", "negotiated", "gross", "payer"];
 const ORDERS: Order[] = ["price", "distance", "value"];
-const ORDER_LABEL: Record<Order, string> = { price: "Lowest price", distance: "Nearest", value: "Best value" };
+// "Price + distance" rather than "best value": it ranks on price and distance only, not quality.
+const ORDER_LABEL: Record<Order, string> = { price: "Lowest price", distance: "Nearest", value: "Price + distance" };
 const ORDER_HINT: Record<Order, string> = {
   price: "Cheapest first",
   distance: "Closest first (straight line)",
-  value: "Price counts 65%, distance 35%",
+  value: "Price counts 65%, distance 35% (not quality)",
 };
 const CARE_HINT: Record<CareFilter, string> = {
   all: "Outpatient and inpatient prices",
@@ -120,6 +121,9 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
     seen.add(row.hospital.hospital_id);
     pins.push({ row, n: i + 1, price: basisValue(row, data.basis) });
   });
+
+  const tiedLowest =
+    data.stats.min === null ? 0 : data.prices.filter((r) => basisValue(r, data.basis) === data.stats.min).length;
 
   return (
     <>
@@ -213,6 +217,7 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
               data={data}
               // Every hospital tied for the lowest price gets the badge, not just the first.
               lowest={data.stats.min !== null && basisValue(row, data.basis) === data.stats.min}
+              tied={tiedLowest > 1}
             />
           ))}
         </ol>
@@ -243,7 +248,7 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
   }
   const label = basis === "payer" ? basisLabel(basis, payer) : basisLabel(basis, payer).toLowerCase();
   const priced = data.prices.filter((r) => basisValue(r, basis) !== null);
-  // The API ranks "best value" in SQL; here we only pick out rows it already marked.
+  // The API ranks price + distance ("value") in SQL; here we only pick out rows it already marked.
   const best = origin ? priced.find((r) => r.value_rank === 1) : undefined;
   const cheapest = priced.filter((r) => basisValue(r, basis) === stats.min);
   const nearest = origin
@@ -258,7 +263,7 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
     <section className="highlights" aria-label="Summary">
       {best ? (
         <div className="hl-card pick">
-          <span className="hl-label">Best value near {origin!.label}</span>
+          <span className="hl-label">Top for price + distance near {origin!.label}</span>
           <strong className="hl-name">{best.hospital.hospital_name}</strong>
           <span className="hl-sub">
             <b>{usd(basisValue(best, basis))}</b> {label} · {miles(best.distance_mi)}
@@ -307,7 +312,19 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
   );
 }
 
-function PriceRow({ n, row, data, lowest }: { n: number; row: HospitalPrice; data: PriceComparison; lowest: boolean }) {
+function PriceRow({
+  n,
+  row,
+  data,
+  lowest,
+  tied,
+}: {
+  n: number;
+  row: HospitalPrice;
+  data: PriceComparison;
+  lowest: boolean;
+  tied: boolean;
+}) {
   const main = basisValue(row, data.basis);
   const h = row.hospital;
   const max = data.stats.max;
@@ -319,6 +336,23 @@ function PriceRow({ n, row, data, lowest }: { n: number; row: HospitalPrice; dat
         : `The ${data.payer} rate is ${usd(row.cash - row.payer_rate)} less than cash here.`
       : null;
 
+  // The other figures this hospital publishes; the ones it doesn't are listed together on one
+  // line ("Not published here: cash, list price") instead of a dash each.
+  const others: { label: string; short: string; value: number | null; extra?: string }[] = [];
+  if (data.payer && data.basis !== "payer") {
+    others.push({ label: `${data.payer} rate`, short: `${data.payer} rate`, value: row.payer_rate });
+  }
+  if (data.basis !== "cash") others.push({ label: "Cash", short: "cash price", value: row.cash });
+  if (data.basis !== "negotiated") {
+    const range =
+      row.negotiated_min !== null && row.negotiated_max !== null && row.negotiated_min !== row.negotiated_max
+        ? `; range ${usd(row.negotiated_min)}–${usd(row.negotiated_max)}`
+        : "";
+    others.push({ label: "All insurers", short: "insurer rates", value: row.negotiated_median, extra: `middle${range}` });
+  }
+  if (data.basis !== "gross") others.push({ label: "List", short: "list price", value: row.gross });
+  const missing = others.filter((o) => o.value === null).map((o) => o.short);
+
   return (
     <li id={`row-${n}`} className={`result card${lowest ? " best" : ""}`}>
       <div className="r-main">
@@ -326,30 +360,26 @@ function PriceRow({ n, row, data, lowest }: { n: number; row: HospitalPrice; dat
           <div className="r-title">
             {data.origin && <span className="r-num">{n}</span>}
             <strong>{h.hospital_name}</strong>
-            {lowest && <span className="badge">Lowest</span>}
+            {lowest && <span className="badge">{tied ? "Tied for lowest" : "Lowest"}</span>}
             <span className="pill">{SETTING_LABEL[row.setting]}</span>
           </div>
           <div className="r-meta">
-            {row.distance_mi !== null && <b>{miles(row.distance_mi)} · </b>}
+            {row.distance_mi !== null && (
+              <>
+                <b>{miles(row.distance_mi)}</b> (straight line) ·{" "}
+              </>
+            )}
             {h.system_name}
             {h.address ? ` · ${h.address}` : ""}
           </div>
           <dl className="r-other">
-            {data.payer && data.basis !== "payer" && <Other label={`${data.payer}`} value={row.payer_rate} />}
-            {data.basis !== "cash" && <Other label="Cash" value={row.cash} />}
-            {data.basis !== "negotiated" && (
-              <Other
-                label="Insurers"
-                value={row.negotiated_median}
-                extra={
-                  row.negotiated_min !== null && row.negotiated_max !== null && row.negotiated_min !== row.negotiated_max
-                    ? `${usd(row.negotiated_min)}–${usd(row.negotiated_max)}`
-                    : undefined
-                }
-              />
-            )}
-            {data.basis !== "gross" && <Other label="List" value={row.gross} />}
+            {others
+              .filter((o) => o.value !== null)
+              .map((o) => (
+                <Other key={o.label} label={o.label} value={o.value} extra={o.extra} />
+              ))}
           </dl>
+          {missing.length > 0 && <p className="r-missing">Not published here: {missing.join(", ")}</p>}
           {cashVsPayer && <p className="r-note">{cashVsPayer}</p>}
         </div>
         <div className="r-price">
@@ -360,7 +390,10 @@ function PriceRow({ n, row, data, lowest }: { n: number; row: HospitalPrice; dat
           )}
           <small>
             {basisLabel(data.basis, data.payer)}
-            {data.basis === "payer" && row.payer_plans ? ` · ${row.payer_plans} plan${row.payer_plans > 1 ? "s" : ""}` : ""}
+            {data.basis === "payer" && row.payer_plans && row.payer_plans > 1
+              ? `, middle of ${row.payer_plans} plans`
+              : ""}
+            {data.basis === "negotiated" && row.negotiated_median !== null ? ", middle of all insurers" : ""}
           </small>
         </div>
       </div>
@@ -368,7 +401,11 @@ function PriceRow({ n, row, data, lowest }: { n: number; row: HospitalPrice; dat
         // Bars share one scale, so lengths compare across hospitals; the tick is the median.
         <div className={`bar ${row.price_band ?? ""}`} aria-hidden="true">
           <i style={{ width: `${(100 * main) / max}%` }} />
-          {data.stats.median !== null && <b style={{ left: `${(100 * data.stats.median) / max}%` }} />}
+          {data.stats.median !== null && (
+            <b style={{ left: `${(100 * data.stats.median) / max}%` }}>
+              <span>median</span>
+            </b>
+          )}
         </div>
       ) : null}
       <div className="r-actions">
@@ -378,6 +415,13 @@ function PriceRow({ n, row, data, lowest }: { n: number; row: HospitalPrice; dat
         <a href={mapsUrl("search", h)} target="_blank" rel="noopener noreferrer">
           Phone, hours &amp; website ↗
         </a>
+        <span className="r-source">
+          {/* The hospital's own date, from inside its file, not when we downloaded it. */}
+          Hospital&apos;s price file{fileDate(h.file_last_updated) ? `, dated ${fileDate(h.file_last_updated)}` : ""} ·{" "}
+          <a href={h.mrf_url} target="_blank" rel="noopener noreferrer" title="Opens or downloads a large data file">
+            source ↗
+          </a>
+        </span>
       </div>
     </li>
   );
@@ -405,7 +449,7 @@ function Other({ label, value, extra }: { label: string; value: number | null; e
       <dt>{label}</dt>
       <dd>
         {usd(value)}
-        {extra && value !== null ? <span className="muted"> ({extra})</span> : null}
+        {extra ? <span className="muted"> ({extra})</span> : null}
       </dd>
     </div>
   );
@@ -422,11 +466,20 @@ function Explainer() {
         </li>
         <li>
           <strong>Insurer rate</strong>: what an insurance company has agreed to pay the hospital. What you owe
-          depends on your plan (deductible, coinsurance). “Insurers” shows the middle rate across all insurers, with
-          the range in brackets.
+          depends on your plan (deductible, coinsurance). “All insurers” shows the middle rate across every insurer
+          the hospital lists, with the lowest and highest in brackets. An insurer with several plans (e.g. HMO and
+          PPO) shows the middle of its plans.
         </li>
         <li>
           <strong>List price</strong>: the hospital&apos;s full, undiscounted charge. Few people pay it.
+        </li>
+        <li>
+          <strong>Not published</strong>: the hospital&apos;s price file has no figure of that kind for this
+          procedure. It is not $0, and it is left out of every comparison.
+        </li>
+        <li>
+          <strong>Source</strong>: every price comes from the file each hospital must publish by law. The date is
+          the one the hospital put in its file.
         </li>
         <li>
           <strong>Setting</strong>: some hospitals price a procedure differently as an outpatient visit or during a
@@ -438,7 +491,8 @@ function Explainer() {
         </li>
         <li>
           <strong>Distance</strong> is a straight line from your ZIP code&apos;s centre (or your location), not
-          driving distance. <strong>Best value</strong> weighs price (65%) and distance (35%).
+          driving distance. <strong>Price + distance</strong> ranks hospitals 65% on price and 35% on distance.
+          It says nothing about quality.
         </li>
       </ul>
     </details>

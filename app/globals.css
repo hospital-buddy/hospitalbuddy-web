@@ -250,7 +250,12 @@ a { color: var(--brand); }
 .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--bar); }
 .bar.low i { background: var(--good); }
 .bar.high i { background: var(--high); opacity: 0.75; }
-.bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: 0.5; }
+.bar { margin-bottom: 14px; } /* room for the "median" label under the tick */
+.bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: rgb(15 23 42 / 0.5); }
+.bar b span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 1px; font-size: 0.66rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.r-missing { margin: 4px 0 0; font-size: 0.8rem; font-style: italic; color: var(--muted); }
+.r-source { margin-left: auto; font-size: 0.78rem; color: var(--muted); }
+.r-source a { font-weight: 400; }
 .r-actions { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.86rem; font-weight: 600; }
 .r-actions a { text-decoration: none; }
 .r-actions a:hover { text-decoration: underline; }
