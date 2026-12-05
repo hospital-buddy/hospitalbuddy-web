@@ -42,9 +42,11 @@ Comparison options live in the URL so every view can be shared: `payer=Aetna`,
   sorting, a 1-99 mi distance slider, and a map (`components/HospitalMap.tsx` picks the best
   one the browser can draw: MapLibre + OpenFreeMap with WebGL 2, else Leaflet + OpenStreetMap
   image tiles, else an SVG ring diagram).
-- Options are compact dropdowns (`components/Picker.tsx`, searchable for insurers). Each card
-  names what's not published, labels the median on its bar, and links the hospital's price
-  file with the date inside it.
+- Options are compact dropdowns (`components/Picker.tsx`, searchable for insurers). One card
+  per hospital (its other care setting shown inside), numbered like the map pins. Each card
+  names what's not published, labels the median on its bar (and says below/near/above in
+  words), and links the hospital's price file with the date inside it.
+- Phones get a List / Map switch (`components/CompareView.tsx`), list first.
 - Each hospital links to Google Maps for directions and its phone, hours and website (no API
   key; the pipeline's Google place IDs make the links exact). "Before you book" explains Good
   Faith Estimates and checking with your insurer: hospitals offer no public booking API.

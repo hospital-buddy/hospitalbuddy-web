@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import CompareView from "@/components/CompareView";
 import DistanceMap, { type MapPin } from "@/components/DistanceMap";
 import DistanceSlider from "@/components/DistanceSlider";
 import LocationForm from "@/components/LocationForm";
@@ -113,17 +114,14 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
 
   const p = data.procedure;
   const bases: Basis[] = payer ? ["payer", "cash", "negotiated", "gross"] : ["cash", "negotiated", "gross"];
-  // Numbered once, in list order; the map uses the same numbers (one dot per hospital).
-  const pins: MapPin[] = [];
-  const seen = new Set<string>();
-  data.prices.forEach((row, i) => {
-    if (seen.has(row.hospital.hospital_id)) return;
-    seen.add(row.hospital.hospital_id);
-    pins.push({ row, n: i + 1, price: basisValue(row, data.basis) });
-  });
-
-  const tiedLowest =
-    data.stats.min === null ? 0 : data.prices.filter((r) => basisValue(r, data.basis) === data.stats.min).length;
+  // One card per hospital. The API returns one row per care setting, so a hospital that
+  // prices both outpatient and inpatient comes back twice; its card goes where its first
+  // (best-ranked) row is, and the other setting is shown inside it. Cards are numbered in
+  // this order and the map uses the same numbers, one pin per hospital.
+  const groups = groupByHospital(data.prices);
+  const pins: MapPin[] = groups.map((g) => ({ row: g.rows[0], n: g.n, price: basisValue(g.rows[0], data.basis) }));
+  const isLowest = (g: Group) => data.stats.min !== null && g.rows.some((r) => basisValue(r, data.basis) === data.stats.min);
+  const tiedLowest = groups.filter(isLowest).length;
 
   return (
     <>
@@ -207,26 +205,43 @@ async function Comparison({ params, searchParams }: Pick<Props, "params" | "sear
       <Highlights data={data} origin={origin} />
       <Explainer />
 
-      <div className={origin ? "compare with-map" : "compare"}>
-        <ol className="results">
-          {data.prices.map((row, i) => (
-            <PriceRow
-              key={`${row.hospital.hospital_id}-${row.setting}`}
-              n={i + 1}
-              row={row}
-              data={data}
-              // Every hospital tied for the lowest price gets the badge, not just the first.
-              lowest={data.stats.min !== null && basisValue(row, data.basis) === data.stats.min}
-              tied={tiedLowest > 1}
-            />
-          ))}
-        </ol>
-        {origin && pins.length > 0 && <DistanceMap origin={origin} label={origin.label} pins={pins} />}
-      </div>
+      <CompareView
+        title={origin ? `Hospitals near ${origin.label}` : "Hospitals"}
+        count={groups.length}
+        list={
+          <ol className="results">
+            {groups.map((g) => (
+              <PriceRow
+                key={g.rows[0].hospital.hospital_id}
+                n={g.n}
+                rows={g.rows}
+                data={data}
+                // Every hospital tied for the lowest price gets the badge, not just the first.
+                lowest={isLowest(g)}
+                tied={tiedLowest > 1}
+              />
+            ))}
+          </ol>
+        }
+        map={origin && pins.length > 0 ? <DistanceMap origin={origin} label={origin.label} pins={pins} /> : null}
+      />
 
       <BeforeYouBook />
     </>
   );
+}
+
+type Group = { n: number; rows: HospitalPrice[] };
+
+/** Rows -> one group per hospital, in the order each hospital first appears. */
+function groupByHospital(rows: HospitalPrice[]): Group[] {
+  const byId = new Map<string, Group>();
+  for (const row of rows) {
+    const g = byId.get(row.hospital.hospital_id);
+    if (g) g.rows.push(row);
+    else byId.set(row.hospital.hospital_id, { n: byId.size + 1, rows: [row] });
+  }
+  return [...byId.values()];
 }
 
 function basisValue(row: HospitalPrice, basis: Basis): number | null {
@@ -312,19 +327,22 @@ function Highlights({ data, origin }: { data: PriceComparison; origin: Origin | 
   );
 }
 
+const BAND_TEXT = { low: "Below median", mid: "Near median", high: "Above median" } as const;
+
 function PriceRow({
   n,
-  row,
+  rows,
   data,
   lowest,
   tied,
 }: {
   n: number;
-  row: HospitalPrice;
+  rows: HospitalPrice[]; // this hospital's rows, best-ranked first (one per care setting)
   data: PriceComparison;
   lowest: boolean;
   tied: boolean;
 }) {
+  const [row, ...alsoRows] = rows;
   const main = basisValue(row, data.basis);
   const h = row.hospital;
   const max = data.stats.max;
@@ -359,19 +377,27 @@ function PriceRow({
         <div className="r-info">
           <div className="r-title">
             {data.origin && <span className="r-num">{n}</span>}
-            <strong>{h.hospital_name}</strong>
+            <h3>{h.hospital_name}</h3>
             {lowest && <span className="badge">{tied ? "Tied for lowest" : "Lowest"}</span>}
-            <span className="pill">{SETTING_LABEL[row.setting]}</span>
           </div>
           <div className="r-meta">
+            {h.system_name}
             {row.distance_mi !== null && (
               <>
-                <b>{miles(row.distance_mi)}</b> (straight line) ·{" "}
+                {" · "}
+                <b>{miles(row.distance_mi)}</b> <span className="r-hint">straight line</span>
               </>
             )}
-            {h.system_name}
-            {h.address ? ` · ${h.address}` : ""}
           </div>
+          {h.address && (
+            <div className="r-address">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 15s5-4.6 5-8.5A5 5 0 0 0 3 6.5C3 10.4 8 15 8 15Z" />
+                <circle cx="8" cy="6.5" r="1.8" />
+              </svg>
+              {h.address}
+            </div>
+          )}
           <dl className="r-other">
             {others
               .filter((o) => o.value !== null)
@@ -380,6 +406,15 @@ function PriceRow({
               ))}
           </dl>
           {missing.length > 0 && <p className="r-missing">Not published here: {missing.join(", ")}</p>}
+          {/* The same hospital's price in its other care setting, when it publishes one. */}
+          {alsoRows.map((r) => {
+            const v = basisValue(r, data.basis);
+            return v === null ? null : (
+              <p key={r.setting} className="r-also">
+                {SETTING_LABEL[r.setting]}: <b>{v === main ? "same price" : usd(v)}</b>
+              </p>
+            );
+          })}
           {cashVsPayer && <p className="r-note">{cashVsPayer}</p>}
         </div>
         <div className="r-price">
@@ -388,6 +423,7 @@ function PriceRow({
           ) : (
             <span className={`amt ${row.price_band ?? ""}`}>{usd(main)}</span>
           )}
+          <small className="r-setting">{SETTING_LABEL[row.setting]}</small>
           <small>
             {basisLabel(data.basis, data.payer)}
             {data.basis === "payer" && row.payer_plans && row.payer_plans > 1
@@ -399,13 +435,17 @@ function PriceRow({
       </div>
       {main !== null && max ? (
         // Bars share one scale, so lengths compare across hospitals; the tick is the median.
-        <div className={`bar ${row.price_band ?? ""}`} aria-hidden="true">
-          <i style={{ width: `${(100 * main) / max}%` }} />
-          {data.stats.median !== null && (
-            <b style={{ left: `${(100 * data.stats.median) / max}%` }}>
-              <span>median</span>
-            </b>
-          )}
+        <div className="bar-row">
+          <div className={`bar ${row.price_band ?? ""}`} aria-hidden="true">
+            <i style={{ width: `${(100 * main) / max}%` }} />
+            {data.stats.median !== null && (
+              <b style={{ left: `${(100 * data.stats.median) / max}%` }}>
+                <span>median</span>
+              </b>
+            )}
+          </div>
+          {/* Said in words too, so the meaning doesn't depend on colour. */}
+          {row.price_band && <span className={`band-text ${row.price_band}`}>{BAND_TEXT[row.price_band]}</span>}
         </div>
       ) : null}
       <div className="r-actions">
@@ -501,30 +541,40 @@ function Explainer() {
 
 function BeforeYouBook() {
   return (
-    <section className="next-steps card">
-      <h2>Before you book</h2>
-      <ul>
-        <li>
-          <strong>These are the hospital&apos;s charges, not a quote.</strong> Doctors&apos; fees (for example, the
-          radiologist who reads a scan) are usually billed separately.
-        </li>
-        <li>
-          <strong>Paying yourself?</strong> When you schedule, ask the hospital for a{" "}
-          <em>Good Faith Estimate</em>. It&apos;s your right under the federal No Surprises Act, and if the final bill
-          is $400 or more above the estimate, you can dispute it.{" "}
-          <a href="https://www.cms.gov/nosurprises" target="_blank" rel="noopener noreferrer">
-            Learn more at CMS.gov ↗
-          </a>
-        </li>
-        <li>
-          <strong>Using insurance?</strong> Call the number on your insurance card to check the hospital is in your
-          network and what you&apos;ll owe after your deductible and coinsurance.
-        </li>
-        <li>
-          <strong>To book</strong>, call the hospital or use its website: “Phone, hours &amp; website” on each
-          hospital opens its Google Maps listing.
-        </li>
-      </ul>
+    <section className="next-steps" aria-label="Before you book">
+      <svg className="next-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="11" />
+        <path d="M12 11v6M12 7.5v.01" />
+      </svg>
+      <div>
+        <h2>Before you book</h2>
+        <p>
+          These are prices hospitals publish, not a quote for your bill. Doctors&apos; fees (for example, the
+          radiologist who reads a scan) are usually billed separately. Ask the hospital to confirm the price and what
+          it includes.
+        </p>
+        <details>
+          <summary>What to ask, and your rights</summary>
+          <ul>
+            <li>
+              <strong>Paying yourself?</strong> When you schedule, ask the hospital for a <em>Good Faith Estimate</em>.
+              It&apos;s your right under the federal No Surprises Act, and if the final bill is $400 or more above the
+              estimate, you can dispute it.{" "}
+              <a href="https://www.cms.gov/nosurprises" target="_blank" rel="noopener noreferrer">
+                Learn more at CMS.gov ↗
+              </a>
+            </li>
+            <li>
+              <strong>Using insurance?</strong> Call the number on your insurance card to check the hospital is in
+              your network and what you&apos;ll owe after your deductible and coinsurance.
+            </li>
+            <li>
+              <strong>To book</strong>, call the hospital or use its website: “Phone, hours &amp; website” on each
+              hospital opens its Google Maps listing.
+            </li>
+          </ul>
+        </details>
+      </div>
     </section>
   );
 }
